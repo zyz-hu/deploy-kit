@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "deploy-kit configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "registry", "composeFile", "services", "health"],
+  "properties": {
+    "project": { "type": "string", "minLength": 1 },
+    "registry": { "type": "string", "minLength": 1 },
+    "composeFile": { "type": "string", "minLength": 1 },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "images": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "context", "dockerfile"],
+        "properties": {
+          "service": { "type": "string", "minLength": 1 },
+          "context": { "type": "string", "minLength": 1 },
+          "dockerfile": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": { "command": { "type": "string", "minLength": 1 } }
+    },
+    "health": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "name": { "type": "string" },
+          "url": { "type": "string", "format": "uri" }
+        }
+      }
+    },
+    "deploy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "directory": { "type": "string", "minLength": 1 },
+        "user": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

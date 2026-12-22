@@ -1,0 +1,23 @@
+{
+  "project": "example-service",
+  "registry": "ghcr.io/example-owner/example-service",
+  "composeFile": "deploy/compose.production.yml",
+  "services": ["api", "web"],
+  "images": [
+    { "service": "api", "context": ".", "dockerfile": "deploy/docker/api.Dockerfile" },
+    { "service": "web", "context": ".", "dockerfile": "deploy/docker/web.Dockerfile" }
+  ],
+  "migration": {
+    "command": "pnpm db:migrate"
+  },
+  "health": [
+    {
+      "name": "api",
+      "url": "http://127.0.0.1:4000/health"
+    }
+  ],
+  "deploy": {
+    "directory": "/opt/example-service",
+    "user": "deploy"
+  }
+}

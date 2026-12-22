@@ -1,0 +1,16 @@
+{
+  "name": "@ai-relay/deploy-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "deploy-kit": "./bin/deploy-kit.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/**/*.test.mjs",
+    "validate:example": "node bin/deploy-kit.mjs validate examples/deploy.config.json"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
