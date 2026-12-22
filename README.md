@@ -37,7 +37,7 @@ V0.1 支持：
 校验配置：
 
 ```bash
-pnpm exec deploy-kit validate deploy.config.json
+node bin/deploy-kit.mjs validate deploy.config.json
 ```
 
 ## 设计约束
