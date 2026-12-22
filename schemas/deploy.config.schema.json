@@ -1,49 +1,110 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "deploy-kit configuration",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "deploy-kit · deploy.yaml",
   "type": "object",
   "additionalProperties": false,
-  "required": ["project", "services"],
+  "required": [
+    "services"
+  ],
   "properties": {
-    "project": { "type": "string", "minLength": 1 },
-    "registry": { "type": "string", "minLength": 1 },
-    "composeFile": { "type": "string", "minLength": 1 },
-    "services": {
-      "oneOf": [
-        { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        { "type": "object", "minProperties": 1, "additionalProperties": { "type": "object" } }
+    "version": {
+      "const": 1
+    },
+    "preset": {
+      "enum": [
+        "compose",
+        "node-pnpm"
       ]
     },
-    "images": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["service", "context", "dockerfile"],
-        "properties": {
-          "service": { "type": "string", "minLength": 1 },
-          "context": { "type": "string", "minLength": 1 },
-          "dockerfile": { "type": "string", "minLength": 1 }
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "registry": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "services": {
+      "oneOf": [
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/service"
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+          },
+          "uniqueItems": true
+        }
+      ]
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "postgres": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "database": {
+                  "$ref": "#/definitions/pgId"
+                },
+                "user": {
+                  "$ref": "#/definitions/pgId"
+                }
+              }
+            }
+          ]
+        },
+        "redis": {
+          "type": "boolean"
         }
       }
     },
     "migration": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["command"],
-      "properties": { "command": { "type": "string", "minLength": 1 } }
-    },
-    "health": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["url"],
-        "properties": {
-          "name": { "type": "string" },
-          "url": { "type": "string", "format": "uri" }
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "command": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          ]
         }
       }
     },
@@ -51,8 +112,126 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "directory": { "type": "string", "minLength": 1 },
-        "user": { "type": "string", "minLength": 1 }
+        "user": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "directory": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        }
+      }
+    },
+    "images": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service",
+          "context",
+          "dockerfile"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+          },
+          "context": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n\\x00]+$"
+          },
+          "dockerfile": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n\\x00]+$"
+          }
+        }
+      }
+    },
+    "health": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/probe"
+      }
+    }
+  },
+  "definitions": {
+    "pgId": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]{0,62}$"
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\r\\n\\x00]+$"
+        },
+        "dockerfile": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\r\\n\\x00]+$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "hostPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "health": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/"
+            },
+            {
+              "$ref": "#/definitions/probe"
+            }
+          ]
+        },
+        "runtimeEnv": {
+          "type": "boolean"
+        },
+        "bind": {
+          "enum": [
+            "127.0.0.1",
+            "0.0.0.0"
+          ]
+        }
       }
     }
   }

@@ -1,20 +1,28 @@
 {
   "name": "deploy-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "packageManager": "pnpm@12.5.1",
   "private": true,
   "type": "module",
   "bin": {
     "deploy-kit": "./bin/deploy-kit.mjs"
   },
   "scripts": {
-    "test": "node --test test/**/*.test.mjs",
+    "test": "node --test test/*.test.mjs",
+    "bundle": "node scripts/build.mjs --bundle",
+    "build": "node scripts/build.mjs",
+    "test:dist": "node scripts/smoke.mjs",
     "validate:example": "node bin/deploy-kit.mjs validate examples/deploy.config.yaml",
     "init": "node bin/deploy-kit.mjs init"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   },
   "dependencies": {
-    "yaml": "^2.9.1"
+    "ajv": "8.20.0",
+    "yaml": "2.9.1"
   }
 }

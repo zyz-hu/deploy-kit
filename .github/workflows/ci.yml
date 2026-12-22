@@ -1,18 +1,61 @@
-name: deploy-kit-ci
-
+name: deploy-kit CI
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
-          cache: npm
-      - run: npm test
-      - run: npm run validate:example
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: npm install --global pnpm@12.5.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm validate:example
+      - name: Check Actions, shell and local rollout
+        if: runner.os == 'Linux'
+        run: |
+          image=rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo "$image"
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo --entrypoint shellcheck "$image" scripts/*.sh test/*.sh
+          bash test/rollout.sh
+          sudo apt-get update
+          sudo apt-get install -y patchelf libatomic1
+      - name: Build executable
+        env:
+          KIT_REPOSITORY: ${{ github.repository }}
+          KIT_REVISION: ${{ github.sha }}
+        run: pnpm build
+      - name: Verify extracted release without Node on PATH
+        run: pnpm test:dist
+      - name: Exercise artifact handoff with local test doubles
+        if: runner.os == 'Linux'
+        run: bash test/pipeline.sh
+      - name: Verify rollback with real containers before release
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          docker pull node:24-alpine
+          bash test/compose.sh
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            dist/deploy-kit-*.zip
+            dist/deploy-kit-*.tar.gz
+            dist/deploy-kit-*.sha256

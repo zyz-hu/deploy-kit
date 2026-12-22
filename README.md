@@ -1,116 +1,43 @@
 # deploy-kit
 
-一个面向 Docker 主机的通用部署工具包。项目通过一份 `deploy.yaml` 描述镜像、Compose、迁移和健康检查，GitHub Actions 负责构建和发布不可变镜像，目标服务器负责拉取指定版本并启动。
+用一份 `deploy.yaml`，把有 Dockerfile 的应用发布到自己的 Linux 服务器。支持多服务、PostgreSQL、Redis、数据库迁移、健康检查和失败恢复。
 
-## 当前版本的边界
+## 第一次用
 
-V0.1 支持：
+从工具仓库 Releases 下载 Windows 或 Linux x64 压缩包，解压后把目录加入 PATH。保留 Linux 包里的 `lib/`。使用者无需安装 Node.js 或克隆工具仓库。
 
-- 默认配置、preset 和项目覆盖
-- `deploy-kit init` 自动生成接入文件
-- 配置校验
-- Docker 和 Compose 环境检查
-- Git SHA 镜像标签
-- GitHub Actions 可复用工作流
-- Docker Compose 部署约定
-- 数据库迁移命令约定
-- 健康检查约定
-- 单 Docker 主机的安全 SSH 部署脚本
+在业务项目根目录执行
 
-云服务器创建、DNS、托管数据库和云 Secret Manager 保留为后续 Provider。工具包先把发布链路做稳定，再扩展云厂商差异。
-
-## 项目接入只需要一份配置
-
-### 新项目接入
-
-在新项目根目录执行：
-
-```powershell
-node D:\rust\project\deploy-kit\bin\deploy-kit.mjs init . --repository=你的GitHub组织/deploy-kit
+```sh
+deploy-kit init
+deploy-kit plan
 ```
 
-`init` 会生成四类文件：
+`init` 会识别项目，写入缺失的配置并校验。只有识别不出的必要信息需要补充。普通 Node + pnpm 单服务项目可以省去 Dockerfile。
 
-- `deploy.yaml`，项目唯一需要长期维护的部署配置
-- `.github/workflows/deploy-kit.yml`，构建、推送和部署流水线
-- `deploy/compose.production.yml`，可直接修改的 Compose 模板
-- `deploy/docker/api.Dockerfile`，可直接修改的 Node + pnpm 镜像模板
-- `deploy/.env.production.example`，生产环境变量清单模板
-
-接着只改 `deploy.yaml` 里的项目差异。默认生成的是一个 `api` 服务，端口为 `4000`，健康检查为 `/health`。项目没有数据库迁移时不需要补配置。项目有迁移时，在 Compose 中增加 `migration` 服务，并在配置中增加：
+例如容器监听 8080，提供 `/health`
 
 ```yaml
-migration:
-  command: pnpm db:migrate
-```
-
-最后本地校验：
-
-```powershell
-node D:\rust\project\deploy-kit\bin\deploy-kit.mjs validate deploy.yaml
-node D:\rust\project\deploy-kit\bin\deploy-kit.mjs config show deploy.yaml
-```
-
-以后新项目只需要维护 `deploy.yaml`、自己的 Dockerfile 和 Compose 特殊差异。构建、镜像标签、SSH、密钥注入、迁移执行、健康检查和失败回滚由工具生成的流水线负责。
-
-```yaml
-project: example-service
 services:
   api:
-    port: 4000
+    port: 8080
     health: /health
-migration:
-  command: pnpm db:migrate
 ```
 
-没有写出的字段使用工具默认值。项目需要特殊行为时再覆盖：
+默认只监听宿主机回环地址。通过本机反向代理对外提供 HTTPS。应用在容器内应监听 `0.0.0.0`。
 
-```yaml
-deploy:
-  user: app
-  directory: /srv/example-service
+## 第一次发布
 
-services:
-  api:
-    context: .
-    dockerfile: docker/api.Dockerfile
-```
+1. 准备可通过 SSH 访问、已安装 Docker Compose 的 Linux 主机。
+2. 在业务仓库的 Actions 设置里添加变量 `DEPLOY_HOST`，密钥 `DEPLOY_SSH_PRIVATE_KEY` 和 `DEPLOY_KNOWN_HOSTS`。业务环境变量按需放入 `DEPLOY_RUNTIME_ENV`。
+3. 提交 `deploy.yaml`、`.deploy-kit.lock` 和工具生成的工作流。main 构建成功后，在 **Actions → deploy-kit → Run workflow** 选择 main。
 
-默认镜像仓库从 `GITHUB_REPOSITORY` 推导，默认部署目录是 `/opt/<project>`，默认用户是 `deploy`，默认 Compose 文件是 `deploy/compose.production.yml`。
+正式包会自动绑定对应的工作流。未绑定仓库的本地包支持离线初始化、校验和预览。换成正式包后运行 `deploy-kit upgrade`。
 
-校验配置：
+## 从这里继续
 
-```bash
-node bin/deploy-kit.mjs validate deploy.yaml
-```
+- [安装、配置、服务器准备和故障处理](docs/guide.md)
+- [配置示例](examples/deploy.config.yaml) · [对应的 Dockerfile](examples/Dockerfile)
+- [配置字段 Schema](schemas/deploy.config.schema.json)
 
-新项目接入：
-
-```bash
-node /path/to/deploy-kit/bin/deploy-kit.mjs init . --repository=your-org/deploy-kit
-```
-
-它会生成 `deploy.yaml` 和 `.github/workflows/deploy-kit.yml`。项目只需要修改生成的服务、端口和迁移命令。
-
-查看默认值合并后的最终配置：
-
-```bash
-node bin/deploy-kit.mjs config show deploy.yaml
-```
-
-检查本机部署依赖：
-
-```bash
-node bin/deploy-kit.mjs doctor
-```
-
-## 设计约束
-
-- CI 构建一次，部署同一个 Git SHA 镜像
-- 服务器不执行 `git pull` 和生产构建
-- 密钥通过 GitHub Environment 或云 Secret Manager 注入
-- 私有镜像仓库凭证只在部署时通过标准输入登录目标服务器
-- 数据库迁移在应用切换前执行
-- 健康检查失败时保留旧版本，回滚依赖上一个镜像 SHA
-- 数据库迁移必须采用向前兼容的扩展式步骤，应用回滚不自动回滚数据库
-- 业务项目不需要理解工具包内部实现，只需要填写配置和 Compose
+运行 `deploy-kit --help` 查看命令和当前版本文档。离线可用 `deploy-kit help quickstart`。

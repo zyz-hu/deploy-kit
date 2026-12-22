@@ -1,64 +1,117 @@
 #!/usr/bin/env bash
+# Invoked inside a private temporary directory under the deployment root.
 set -Eeuo pipefail
+umask 077
+payload="$PWD"
+base="$(dirname "$payload")"
+state="$base/.deploy-kit"
+mkdir -p "$state"/{releases,migrations}
+exec 9>"$state/deploy.lock"
+flock -n 9 || { echo 'Another deployment holds this directory' >&2; exit 1; }
+project="$(<project)"
+revision="$(<revision)"
+[[ $project =~ ^[a-z0-9][a-z0-9_-]{0,62}$ && $revision =~ ^[a-f0-9]{40}$ ]] || exit 2
+if [[ -f "$state/project" && "$(cat "$state/project")" != "$project" ]]; then
+  echo 'Deployment directory belongs to another project' >&2
+  exit 1
+fi
+printf '%s\n' "$project" > "$state/project"
+# Neither the Docker token nor the temporary Docker config go into release history.
+export DOCKER_CONFIG="$payload/auth"
+mkdir -m 700 "$DOCKER_CONFIG"
+if [[ -s registry-token ]]; then
+  docker login "$(<registry)" --username "$(<registry-user)" --password-stdin <registry-token
+  rm -f registry-token
+fi
+previous=''
+if [[ -L "$state/current" ]]; then
+  previous="$(readlink "$state/current")"
+  [[ "$previous" == "$state/releases/"* && -f "$previous/compose.yaml" ]] || exit 2
+fi
+release="$(mktemp -d "$state/releases/$revision.XXXXXXXX")"
+switched=0
+committed=0
+compose() {
+  local dir="$1"
+  shift
+  docker compose --project-name "$project" --env-file "$dir/.env" -f "$dir/compose.yaml" "$@"
+}
 
-if [[ $# -lt 7 || $# -gt 8 ]]; then
-  echo "usage: remote-compose-deploy.sh HOST USER DIRECTORY COMPOSE_FILE RUNTIME_ENV REGISTRY IMAGE_TAG [HEALTH_URL]" >&2
-  exit 2
+healthy() {
+  local dir="$1" url code deadline running service
+  while IFS= read -r url; do
+    [[ -n "$url" ]] || continue
+    deadline=$((SECONDS + 60))
+    until code="$(curl -q --noproxy '*' -s --max-time 4 --output /dev/null -w '%{http_code}' -- "$url")" && [[ "$code" == 2?? ]]; do
+      if (( SECONDS >= deadline )); then
+        echo 'HTTP readiness check timed out' >&2
+        return 1
+      fi
+      sleep 2
+    done
+  done < "$dir/health"
+  running="$(compose "$dir" ps --status running --services)" || return 1
+  while IFS= read -r service; do
+    grep -Fqx -- "$service" <<<"$running" || { echo "$service is not running" >&2; return 1; }
+  done < "$dir/services"
+}
+
+start() {
+  compose "$1" up -d --wait --wait-timeout 120 --no-build --pull never --remove-orphans || return 1
+  healthy "$1"
+}
+
+finish() {
+  local status=$?
+  trap - EXIT
+  if (( committed == 0 )); then
+    if (( switched == 1 )); then
+      if [[ -n "$previous" ]]; then
+        echo 'Deployment failed, restoring previous images, configuration and environment' >&2
+        start "$previous" || { echo 'ROLLBACK FAILED: operator action required' >&2; exit 2; }
+      else
+        mapfile -t apps < "$release/services"
+        compose "$release" stop "${apps[@]}" || true
+        echo 'First release failed. No previous release; persistent data retained.' >&2
+      fi
+    fi
+    rm -rf -- "$release"
+    (( status != 0 )) || status=1
+  fi
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 1' INT TERM HUP
+cp .env compose.yaml revision services health "$release/"
+compose "$release" config --quiet
+compose "$release" pull
+mapfile -t dependencies < dependencies
+if (( ${#dependencies[@]} )); then
+  # Dependency settings can change before the app switch. Restore those on failure too.
+  if [[ -n "$previous" ]]; then switched=1; fi
+  compose "$release" up -d --wait --wait-timeout 120 --no-build --pull never "${dependencies[@]}"
 fi
 
-host="$1"
-user="$2"
-directory="$3"
-compose_file="$4"
-runtime_env="$5"
-registry="$6"
-image_tag="$7"
-health_url="${8:-}"
-registry_host="${registry%%/*}"
-
-: "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is required}"
-: "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is required}"
-: "${DEPLOY_REGISTRY_USERNAME:?DEPLOY_REGISTRY_USERNAME is required}"
-: "${DEPLOY_REGISTRY_TOKEN:?DEPLOY_REGISTRY_TOKEN is required}"
-
-ssh_dir="$(mktemp -d)"
-registry_token_file="$(mktemp)"
-trap 'rm -rf "$ssh_dir" "$registry_token_file"' EXIT
-printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-printf '%s' "$DEPLOY_REGISTRY_TOKEN" > "$registry_token_file"
-
-ssh_args=(-i "$DEPLOY_SSH_KEY" -o UserKnownHostsFile="$ssh_dir/known_hosts" -o StrictHostKeyChecking=yes)
-remote="$user@$host"
-
-ssh "${ssh_args[@]}" "$remote" "mkdir -p '$directory'"
-scp "${ssh_args[@]}" "$compose_file" "$remote:$directory/compose.production.yml"
-scp "${ssh_args[@]}" "$runtime_env" "$remote:$directory/.env.new"
-scp "${ssh_args[@]}" "$registry_token_file" "$remote:$directory/.registry-token.new"
-
-ssh "${ssh_args[@]}" "$remote" "
-  set -Eeuo pipefail
-  cd '$directory'
-  previous=\"\"
-  if [[ -f .deploy-current-tag ]]; then previous=\"\$(cat .deploy-current-tag)\"; fi
-  mv .env.new .env
-  export REGISTRY='$registry' IMAGE_TAG='$image_tag'
-  docker login '$registry_host' --username '$DEPLOY_REGISTRY_USERNAME' --password-stdin < .registry-token.new
-  rm -f .registry-token.new
-  failed=0
-  docker compose -f compose.production.yml pull || failed=1
-  if [[ \$failed -eq 0 ]] && docker compose -f compose.production.yml config --services | grep -qx migration; then
-    docker compose -f compose.production.yml run --rm migration || failed=1
-  fi
-  if [[ \$failed -eq 0 ]]; then docker compose -f compose.production.yml up -d --remove-orphans || failed=1; fi
-  if [[ \$failed -eq 0 && -n '$health_url' ]]; then
-    curl --fail --silent --show-error '$health_url' >/dev/null || failed=1
-  fi
-  if [[ \$failed -ne 0 && -n \$previous ]]; then
-    echo \"deployment failed, restoring \$previous\" >&2
-    export IMAGE_TAG=\"\$previous\"
-    docker compose -f compose.production.yml up -d --remove-orphans
+# Explicit profile target only. A failed or interrupted attempt needs inspection before retry.
+if [[ -f migrate && ! -f "$state/migrations/$revision.ok" ]]; then
+  attempt="$state/migrations/$revision.pending"
+  if [[ -e "$attempt" ]]; then
+    echo "Unconfirmed migration. Inspect the database before resolving $attempt" >&2
     exit 1
   fi
-  if [[ \$failed -ne 0 ]]; then exit 1; fi
-  printf '%s' '$image_tag' > .deploy-current-tag
-"
+  touch "$attempt"
+  compose "$release" run --rm -T --no-deps migration
+  mv "$attempt" "$state/migrations/$revision.ok"
+fi
+switched=1
+start "$release"
+ln -s "$release" "$payload/current.new"
+mv -Tf "$payload/current.new" "$state/current"
+committed=1
+# Keep only the last two successful versions. Never remove persistent volumes.
+for dir in "$state"/releases/*; do
+  if [[ "$dir" != "$release" && "$dir" != "$previous" && -d "$dir" && ! -L "$dir" ]]; then
+    rm -rf -- "$dir"
+  fi
+done
+echo "Deployed $project at $revision"

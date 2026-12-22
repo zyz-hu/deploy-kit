@@ -1,0 +1,113 @@
+name: deploy-kit pipeline
+on:
+  workflow_call:
+    secrets:
+      DEPLOY_SSH_PRIVATE_KEY: { required: false }
+      DEPLOY_KNOWN_HOSTS: { required: false }
+      DEPLOY_RUNTIME_ENV: { required: false }
+      DEPLOY_REGISTRY_USERNAME: { required: false }
+      DEPLOY_REGISTRY_TOKEN: { required: false }
+
+permissions:
+  contents: read
+
+env:
+  KIT_VERSION: '0.2.0'
+  DEPLOY_REGISTRY: ${{ vars.DEPLOY_REGISTRY }}
+  DEPLOY_DIRECTORY: ${{ vars.DEPLOY_DIRECTORY }}
+  DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.config.outputs.environment }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - &install
+        name: Install pinned CLI from the tool release
+        env:
+          JOB_METADATA: ${{ toJSON(job) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          # Use the called workflow's identity, never the caller's repository or an input URL.
+          KIT_REPOSITORY="$(jq -er '.workflow_repository' <<<"$JOB_METADATA")"
+          KIT_REVISION="$(jq -er '.workflow_sha' <<<"$JOB_METADATA")"
+          [[ "$KIT_REPOSITORY" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$ && "$KIT_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p "$RUNNER_TEMP/kit"
+          cd "$RUNNER_TEMP/kit"
+          base="https://github.com/$KIT_REPOSITORY/releases/download/v$KIT_VERSION"
+          file="deploy-kit-v$KIT_VERSION-linux-x64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' "$base/$file" -o "$file"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' "$base/SHA256SUMS" -o SHA256SUMS
+          awk -v file="$file" '$2 == file' SHA256SUMS | sha256sum --check --strict -
+          tar -xzf "$file" deploy-kit lib/libatomic.so.1
+          echo "$PWD" >> "$GITHUB_PATH"
+          printf 'KIT_REPOSITORY=%s\nKIT_REVISION=%s\n' "$KIT_REPOSITORY" "$KIT_REVISION" >> "$GITHUB_ENV"
+      - id: config
+        run: deploy-kit ci prepare
+
+  build:
+    needs: prepare
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - *checkout
+      - *install
+      - name: Build and push service images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_REGISTRY_USERNAME: ${{ secrets.DEPLOY_REGISTRY_USERNAME }}
+          DEPLOY_REGISTRY_TOKEN: ${{ secrets.DEPLOY_REGISTRY_TOKEN }}
+        run: deploy-kit ci build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deploy-kit-${{ github.sha }}
+          path: ${{ runner.temp }}/deploy-kit-images.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  deploy:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && needs.prepare.outputs.environment == ''
+    runs-on: ubuntu-latest
+    permissions: &read
+      contents: read
+      actions: read
+      packages: read
+    concurrency: &serial
+      group: deploy-kit-${{ github.repository }}-main
+      cancel-in-progress: false
+    steps: &deploy
+      - *checkout
+      - *install
+      - name: Deploy the successful main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_DIRECTORY: ${{ vars.DEPLOY_DIRECTORY }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_RUNTIME_ENV: ${{ secrets.DEPLOY_RUNTIME_ENV }}
+          DEPLOY_REGISTRY_USERNAME: ${{ secrets.DEPLOY_REGISTRY_USERNAME }}
+          DEPLOY_REGISTRY_TOKEN: ${{ secrets.DEPLOY_REGISTRY_TOKEN }}
+        run: deploy-kit ci deploy
+
+  protected-deploy:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && needs.prepare.outputs.environment != ''
+    runs-on: ubuntu-latest
+    environment: ${{ needs.prepare.outputs.environment }}
+    permissions: *read
+    concurrency: *serial
+    steps: *deploy
