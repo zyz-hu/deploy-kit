@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -20,4 +23,22 @@ test('prints immutable image tags from the commit SHA', () => {
     'ghcr.io/example-owner/example-service/api:abc123',
     'ghcr.io/example-owner/example-service/web:abc123',
   ])
+})
+
+test('initializes a minimal project with defaults', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'deploy-kit-'))
+  try {
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: 'sample-app' }))
+    execFileSync(process.execPath, [cli, 'init', directory, '--repository=acme/deploy-kit'], { encoding: 'utf8' })
+    const config = readFileSync(join(directory, 'deploy.yaml'), 'utf8')
+    const workflow = readFileSync(join(directory, '.github/workflows/deploy-kit.yml'), 'utf8')
+    assert.match(config, /project: sample-app/)
+    assert.match(config, /preset: node-pnpm/)
+    assert.match(workflow, /acme\/deploy-kit/)
+    assert.match(workflow, /remote-compose-deploy\.sh/)
+    const output = execFileSync(process.execPath, [cli, 'validate', join(directory, 'deploy.yaml')], { encoding: 'utf8' })
+    assert.match(output, /^valid /)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

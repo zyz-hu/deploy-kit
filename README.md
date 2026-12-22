@@ -1,11 +1,13 @@
 # deploy-kit
 
-一个面向 Docker 主机的通用部署工具包。项目通过一份 `deploy.config.yaml` 描述镜像、Compose、迁移和健康检查，GitHub Actions 负责构建和发布不可变镜像，目标服务器负责拉取指定版本并启动。
+一个面向 Docker 主机的通用部署工具包。项目通过一份 `deploy.yaml` 描述镜像、Compose、迁移和健康检查，GitHub Actions 负责构建和发布不可变镜像，目标服务器负责拉取指定版本并启动。
 
 ## 当前版本的边界
 
 V0.1 支持：
 
+- 默认配置、preset 和项目覆盖
+- `deploy-kit init` 自动生成接入文件
 - 配置校验
 - Docker 和 Compose 环境检查
 - Git SHA 镜像标签
@@ -21,30 +23,47 @@ V0.1 支持：
 
 ```yaml
 project: example-service
-registry: ghcr.io/example-owner/example-service
-composeFile: deploy/compose.production.yml
-services: [api, web]
-images:
-  - service: api
-    context: .
-    dockerfile: deploy/docker/api.Dockerfile
-  - service: web
-    context: .
-    dockerfile: deploy/docker/web.Dockerfile
+services:
+  api:
+    port: 4000
+    health: /health
 migration:
   command: pnpm db:migrate
-health:
-  - name: api
-    url: http://127.0.0.1:4000/health
-deploy:
-  directory: /opt/example-service
-  user: deploy
 ```
+
+没有写出的字段使用工具默认值。项目需要特殊行为时再覆盖：
+
+```yaml
+deploy:
+  user: app
+  directory: /srv/example-service
+
+services:
+  api:
+    context: .
+    dockerfile: docker/api.Dockerfile
+```
+
+默认镜像仓库从 `GITHUB_REPOSITORY` 推导，默认部署目录是 `/opt/<project>`，默认用户是 `deploy`，默认 Compose 文件是 `deploy/compose.production.yml`。
 
 校验配置：
 
 ```bash
-node bin/deploy-kit.mjs validate deploy.config.yaml
+node bin/deploy-kit.mjs validate deploy.yaml
+```
+
+新项目接入：
+
+```bash
+node /path/to/deploy-kit/bin/deploy-kit.mjs init . --repository=your-org/deploy-kit
+```
+
+它会生成 `deploy.yaml` 和 `.github/workflows/deploy-kit.yml`。项目只需要修改生成的服务、端口和迁移命令。
+
+查看默认值合并后的最终配置：
+
+```bash
+node bin/deploy-kit.mjs config show deploy.yaml
 ```
 
 检查本机部署依赖：
