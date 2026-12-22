@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const cli = fileURLToPath(new URL('../bin/deploy-kit.mjs', import.meta.url))
-const config = fileURLToPath(new URL('../examples/deploy.config.json', import.meta.url))
+const config = fileURLToPath(new URL('../examples/deploy.config.yaml', import.meta.url))
 
 test('validates the example config', () => {
   const output = execFileSync(process.execPath, [cli, 'validate', config], { encoding: 'utf8' })

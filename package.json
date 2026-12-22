@@ -8,9 +8,12 @@
   },
   "scripts": {
     "test": "node --test test/**/*.test.mjs",
-    "validate:example": "node bin/deploy-kit.mjs validate examples/deploy.config.json"
+    "validate:example": "node bin/deploy-kit.mjs validate examples/deploy.config.yaml"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
   }
 }

@@ -2,8 +2,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { parse as parseYaml } from 'yaml'
 
-const [, , command = 'help', configArgument = 'deploy.config.json'] = process.argv
+const [, , command = 'help', configArgument = 'deploy.config.yaml'] = process.argv
 
 function fail(message) {
   console.error(`deploy-kit: ${message}`)
@@ -15,9 +16,10 @@ function loadConfig(file) {
   if (!existsSync(path)) throw new Error(`config file not found: ${path}`)
   let config
   try {
-    config = JSON.parse(readFileSync(path, 'utf8'))
+    const content = readFileSync(path, 'utf8')
+    config = path.endsWith('.json') ? JSON.parse(content) : parseYaml(content)
   } catch (error) {
-    throw new Error(`invalid JSON in ${path}: ${error.message}`)
+    throw new Error(`invalid YAML or JSON in ${path}: ${error.message}`)
   }
   return { path, config }
 }
