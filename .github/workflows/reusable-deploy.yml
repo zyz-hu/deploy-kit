@@ -26,6 +26,8 @@ on:
     secrets:
       ssh-private-key:
         required: true
+      known-hosts:
+        required: true
       runtime-env:
         required: true
 
@@ -40,8 +42,8 @@ jobs:
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' '${{ secrets.ssh-private-key }}' > ~/.ssh/deploy_key
+          printf '%s\n' '${{ secrets.known-hosts }}' > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H '${{ inputs.host }}' >> ~/.ssh/known_hosts
       - name: Upload deployment files
         shell: bash
         run: |
