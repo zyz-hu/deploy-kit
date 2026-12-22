@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ $# -ne 7 ]]; then
-  echo "usage: remote-compose-deploy.sh HOST USER DIRECTORY COMPOSE_FILE RUNTIME_ENV REGISTRY IMAGE_TAG" >&2
+if [[ $# -lt 7 || $# -gt 8 ]]; then
+  echo "usage: remote-compose-deploy.sh HOST USER DIRECTORY COMPOSE_FILE RUNTIME_ENV REGISTRY IMAGE_TAG [HEALTH_URL]" >&2
   exit 2
 fi
 
@@ -13,6 +13,7 @@ compose_file="$4"
 runtime_env="$5"
 registry="$6"
 image_tag="$7"
+health_url="${8:-}"
 registry_host="${registry%%/*}"
 
 : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is required}"
@@ -45,9 +46,13 @@ ssh "${ssh_args[@]}" "$remote" "
   rm -f .registry-token.new
   failed=0
   docker compose -f compose.production.yml pull || failed=1
-  if [[ \$failed -eq 0 ]]; then docker compose -f compose.production.yml run --rm migration || failed=1; fi
+  if [[ \$failed -eq 0 ]] && docker compose -f compose.production.yml config --services | grep -qx migration; then
+    docker compose -f compose.production.yml run --rm migration || failed=1
+  fi
   if [[ \$failed -eq 0 ]]; then docker compose -f compose.production.yml up -d --remove-orphans || failed=1; fi
-  if [[ \$failed -eq 0 ]]; then curl --fail --silent --show-error http://127.0.0.1:4000/health >/dev/null || failed=1; fi
+  if [[ \$failed -eq 0 && -n '$health_url' ]]; then
+    curl --fail --silent --show-error '$health_url' >/dev/null || failed=1
+  fi
   if [[ \$failed -ne 0 && -n \$previous ]]; then
     echo \"deployment failed, restoring \$previous\" >&2
     export IMAGE_TAG=\"\$previous\"

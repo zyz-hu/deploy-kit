@@ -21,6 +21,38 @@ V0.1 支持：
 
 ## 项目接入只需要一份配置
 
+### 新项目接入
+
+在新项目根目录执行：
+
+```powershell
+node D:\rust\project\deploy-kit\bin\deploy-kit.mjs init . --repository=你的GitHub组织/deploy-kit
+```
+
+`init` 会生成四类文件：
+
+- `deploy.yaml`，项目唯一需要长期维护的部署配置
+- `.github/workflows/deploy-kit.yml`，构建、推送和部署流水线
+- `deploy/compose.production.yml`，可直接修改的 Compose 模板
+- `deploy/docker/api.Dockerfile`，可直接修改的 Node + pnpm 镜像模板
+- `deploy/.env.production.example`，生产环境变量清单模板
+
+接着只改 `deploy.yaml` 里的项目差异。默认生成的是一个 `api` 服务，端口为 `4000`，健康检查为 `/health`。项目没有数据库迁移时不需要补配置。项目有迁移时，在 Compose 中增加 `migration` 服务，并在配置中增加：
+
+```yaml
+migration:
+  command: pnpm db:migrate
+```
+
+最后本地校验：
+
+```powershell
+node D:\rust\project\deploy-kit\bin\deploy-kit.mjs validate deploy.yaml
+node D:\rust\project\deploy-kit\bin\deploy-kit.mjs config show deploy.yaml
+```
+
+以后新项目只需要维护 `deploy.yaml`、自己的 Dockerfile 和 Compose 特殊差异。构建、镜像标签、SSH、密钥注入、迁移执行、健康检查和失败回滚由工具生成的流水线负责。
+
 ```yaml
 project: example-service
 services:

@@ -158,7 +158,7 @@ function loadResolvedConfig(file) {
 
 function printHelp() {
   console.log(`Usage:
-  deploy-kit init [directory] [--repository owner/deploy-kit]
+  deploy-kit init [directory] [--repository=owner/deploy-kit] [--ref=main] [--force] [--scaffold]
   deploy-kit validate [deploy.yaml]
   deploy-kit image-tags [deploy.yaml]
   deploy-kit config show [deploy.yaml]
@@ -185,6 +185,7 @@ jobs:
       images: \${{ steps.config.outputs.images }}
       registry: \${{ steps.config.outputs.registry }}
       compose: \${{ steps.config.outputs.compose }}
+      health: \${{ steps.config.outputs.health }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -200,6 +201,7 @@ jobs:
           echo "images=$(jq -c '.images' "$RUNNER_TEMP/effective.json")" >> "$GITHUB_OUTPUT"
           echo "registry=$(jq -r '.registry' "$RUNNER_TEMP/effective.json")" >> "$GITHUB_OUTPUT"
           echo "compose=$(jq -r '.composeFile' "$RUNNER_TEMP/effective.json")" >> "$GITHUB_OUTPUT"
+          echo "health=$(jq -r '.health[0].url // empty' "$RUNNER_TEMP/effective.json")" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -266,7 +268,46 @@ jobs:
             "\${{ needs.prepare.outputs.compose }}" \\
             "$RUNNER_TEMP/runtime.env" \\
             "\${{ needs.prepare.outputs.registry }}" \\
-            "\${{ github.sha }}"
+            "\${{ github.sha }}" \\
+            "\${{ needs.prepare.outputs.health }}"
+`
+}
+
+function writeIfMissing(path, content) {
+  if (!existsSync(path)) writeFileSync(path, content)
+}
+
+function nodePnpmCompose() {
+  return `services:
+  api:
+    image: \${REGISTRY:?REGISTRY is required}/api:\${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "4000:4000"
+`
+}
+
+function nodePnpmDockerfile() {
+  return `FROM node:20-alpine
+
+WORKDIR /app
+RUN corepack enable
+COPY . .
+RUN if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
+RUN pnpm build
+
+ENV NODE_ENV=production
+EXPOSE 4000
+CMD ["pnpm", "start"]
+`
+}
+
+function runtimeEnvExample(project) {
+  return `# Copy the required values into the GitHub Environment secret DEPLOY_RUNTIME_ENV.
+# Add the variables required by ${project} below.
+# Keep this file free of real credentials.
+NODE_ENV=production
 `
 }
 
@@ -287,8 +328,17 @@ function initProject() {
     preset: 'node-pnpm',
     project,
     services: { api: { port: 4000, health: '/health' } },
-    migration: { command: 'pnpm db:migrate' },
   }))
+  const deployDirectory = resolve(directory, 'deploy')
+  const dockerDirectory = resolve(deployDirectory, 'docker')
+  mkdirSync(dockerDirectory, { recursive: true })
+  if (argumentsList.includes('--scaffold') || !existsSync(resolve(deployDirectory, 'compose.production.yml'))) {
+    writeIfMissing(resolve(deployDirectory, 'compose.production.yml'), nodePnpmCompose())
+  }
+  if (argumentsList.includes('--scaffold') || !existsSync(resolve(dockerDirectory, 'api.Dockerfile'))) {
+    writeIfMissing(resolve(dockerDirectory, 'api.Dockerfile'), nodePnpmDockerfile())
+  }
+  writeIfMissing(resolve(deployDirectory, '.env.production.example'), runtimeEnvExample(project))
   const workflowDirectory = resolve(directory, '.github/workflows')
   mkdirSync(workflowDirectory, { recursive: true })
   const refFlag = argumentsList.find((value) => value.startsWith('--ref='))
