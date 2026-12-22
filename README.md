@@ -47,4 +47,5 @@ node bin/deploy-kit.mjs validate deploy.config.json
 - 密钥通过 GitHub Environment 或云 Secret Manager 注入
 - 数据库迁移在应用切换前执行
 - 健康检查失败时保留旧版本，回滚依赖上一个镜像 SHA
+- 数据库迁移必须采用向前兼容的扩展式步骤，应用回滚不自动回滚数据库
 - 业务项目不需要理解工具包内部实现，只需要填写配置和 Compose
