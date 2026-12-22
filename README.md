@@ -7,6 +7,7 @@
 V0.1 支持：
 
 - 配置校验
+- Docker 和 Compose 环境检查
 - Git SHA 镜像标签
 - GitHub Actions 可复用工作流
 - Docker Compose 部署约定
@@ -38,6 +39,12 @@ V0.1 支持：
 
 ```bash
 node bin/deploy-kit.mjs validate deploy.config.json
+```
+
+检查本机部署依赖：
+
+```bash
+node bin/deploy-kit.mjs doctor
 ```
 
 ## 设计约束

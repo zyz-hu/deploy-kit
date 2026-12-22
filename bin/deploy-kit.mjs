@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 
 const [, , command = 'help', configArgument = 'deploy.config.json'] = process.argv
@@ -55,7 +56,16 @@ function validate(config) {
 
 function main() {
   if (command === 'help' || command === '--help') {
-    console.log('Usage: deploy-kit <validate|image-tags> [deploy.config.json]')
+    console.log('Usage: deploy-kit <doctor|validate|image-tags> [deploy.config.json]')
+    return
+  }
+
+  if (command === 'doctor') {
+    for (const args of [['--version'], ['compose', 'version']]) {
+      const result = spawnSync('docker', args, { encoding: 'utf8' })
+      if (result.status !== 0) throw new Error(`docker ${args.join(' ')} is unavailable`)
+      process.stdout.write(result.stdout)
+    }
     return
   }
 
