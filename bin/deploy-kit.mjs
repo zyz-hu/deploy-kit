@@ -191,7 +191,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: \${{ vars.DEPLOY_KIT_REPOSITORY || '${repository}' }}
-          ref: ${ref}
+          ref: \${{ vars.DEPLOY_KIT_REF || '${ref}' }}
           path: .deploy-kit
           token: \${{ secrets.DEPLOY_KIT_TOKEN || github.token }}
       - id: config
@@ -237,7 +237,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: \${{ vars.DEPLOY_KIT_REPOSITORY || '${repository}' }}
-          ref: ${ref}
+          ref: \${{ vars.DEPLOY_KIT_REF || '${ref}' }}
           path: .deploy-kit
           token: \${{ secrets.DEPLOY_KIT_TOKEN || github.token }}
       - name: Prepare deployment files
