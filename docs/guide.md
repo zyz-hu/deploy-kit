@@ -4,12 +4,12 @@
 
 ## 1. 安装一次
 
-从工具仓库的 Releases 下载对应压缩包和 `SHA256SUMS`，先校验文件。以下命令在下载目录运行，以 v0.2.0 为例。
+从工具仓库的 Releases 下载对应压缩包和 `SHA256SUMS`，先校验文件。以下命令在下载目录运行，以 v0.2.1 为例。
 
 ### Windows x64
 
 ```powershell
-$file = 'deploy-kit-v0.2.0-windows-x64.zip'
+$file = 'deploy-kit-v0.2.1-windows-x64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
 if (-not ((Get-Content SHA256SUMS) -contains "$hash  $file")) { throw '文件校验失败' }
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\deploy-kit'
@@ -25,7 +25,7 @@ deploy-kit --help
 使用 glibc 发行版，例如 Ubuntu 22.04 或更新版。需要常规 C/C++ 运行库。压缩包自带 libatomic，请保留整个安装目录。
 
 ```bash
-file=deploy-kit-v0.2.0-linux-x64.tar.gz
+file=deploy-kit-v0.2.1-linux-x64.tar.gz
 awk -v file="$file" '$2 == file' SHA256SUMS | sha256sum -c --strict - || exit 1
 mkdir -p "$HOME/.local/share/deploy-kit" "$HOME/.local/bin"
 tar -xzf "$file" -C "$HOME/.local/share/deploy-kit"

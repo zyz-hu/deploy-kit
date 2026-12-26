@@ -57,7 +57,8 @@ apply() (
   id="$1"
   staging="$base/$id"
   mkdir "$staging"
-  GITHUB_SHA="$id" deploy-kit config compose | sed "s|ghcr.io/local/$project/|$project/|g" > "$staging/compose.yaml"
+  # Ignore the CI repository so Compose uses the local test images.
+  GITHUB_REPOSITORY="local/$project" GITHUB_SHA="$id" deploy-kit config compose | sed "s|ghcr.io/local/$project/|$project/|g" > "$staging/compose.yaml"
   cd "$staging"
   echo "RELEASE_ID=$id" > .env
   printf %s "$id" | sha1sum | cut -d ' ' -f 1 >revision

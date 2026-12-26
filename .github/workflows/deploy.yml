@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  KIT_VERSION: '0.2.0'
+  KIT_VERSION: '0.2.1'
   DEPLOY_REGISTRY: ${{ vars.DEPLOY_REGISTRY }}
   DEPLOY_DIRECTORY: ${{ vars.DEPLOY_DIRECTORY }}
   DEPLOY_USER: ${{ vars.DEPLOY_USER }}
